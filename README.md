@@ -1,58 +1,85 @@
 # DivTrack
 
-API FastAPI para registrar e acompanhar dividendos.
+Dashboard open source para acompanhar carteiras B3, sincronizar proventos,
+receber alertas de pagamento e monitorar notícias dos seus ativos.
 
-## Executar
+## Recursos
+
+- carteiras e posições com quantidade, preço médio e data de aquisição;
+- dividendos e JCP sincronizados pela brapi.dev;
+- total recebido, agenda e histórico mensal;
+- inbox persistente e notificação no navegador;
+- e-mail opcional via SMTP, mesmo sem navegador aberto;
+- radar diário por ticker no Bora Investir e Money Times;
+- API FastAPI documentada em OpenAPI;
+- SQLite, Docker e CI prontos.
+
+## Rodar com Docker
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+Acesse:
+
+- interface: `http://127.0.0.1:8000/`
+- API: `http://127.0.0.1:8000/docs`
+- saúde: `http://127.0.0.1:8000/health`
+
+Dados ficam no volume `divtrack-data`.
+
+## Rodar localmente
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
+Copy-Item .env.example .env
 .\.venv\Scripts\uvicorn main:app --reload
 ```
 
-Interface: `http://127.0.0.1:8000/`.
+Variáveis de `.env` não são carregadas automaticamente. Exporte as necessárias
+no shell ou use Docker Compose.
 
-Documentação: `http://127.0.0.1:8000/docs`.
+## Dados de mercado
 
-Banco SQLite criado em `divtrack.db`. Use `DIVTRACK_DB_PATH` para alterar o caminho.
+Proventos vêm da [brapi.dev](https://brapi.dev/). PETR4, VALE3, MGLU3 e ITUB4
+funcionam no sandbox. Outros tickers exigem `BRAPI_TOKEN`.
 
-## Endpoints
+A sincronização roda ao iniciar e a cada 6 horas. Notícias rodam ao iniciar e
+diariamente. Intervalos podem ser alterados por ambiente.
 
-- `GET /` — health check
-- `POST /dividends` — cadastra dividendo
-- `GET /dividends` — lista e filtra por ticker/período
-- `GET /dividends/summary` — totaliza por moeda
-- `GET /dividends/{id}` — consulta registro
-- `PATCH /dividends/{id}` — atualiza registro
-- `DELETE /dividends/{id}` — remove registro
-- `POST /portfolios` — cria carteira
-- `GET /portfolios` — lista carteiras
-- `GET /portfolios/{id}` — consulta carteira
-- `PATCH /portfolios/{id}` — atualiza carteira
-- `DELETE /portfolios/{id}` — remove carteira sem apagar dividendos
-- `POST /holdings` — cadastra ou atualiza ação possuída
-- `GET /holdings` — lista ações da carteira
-- `PATCH /holdings/{id}` — atualiza posição
-- `DELETE /holdings/{id}` — remove posição
-- `POST /sync/dividends` — busca novos proventos das ações cadastradas
+Notícias são localizadas pelo Google News, limitadas aos domínios do
+[Bora Investir](https://borainvestir.b3.com.br/) e
+[Money Times](https://www.moneytimes.com.br/), e filtradas pelos tickers da carteira.
 
-Dividendos aceitam `portfolio_id`. Listagem e resumo também filtram por carteira.
+## Notificações por e-mail
 
-## Sincronização automática
+Configure `DIVTRACK_NOTIFICATION_EMAIL`, `SMTP_HOST` e demais variáveis SMTP.
+Cada provento gera somente uma notificação. Falha de e-mail não remove alerta do
+inbox; nova tentativa ocorre no próximo ciclo.
 
-Dados de ações e proventos vêm da [brapi.dev](https://brapi.dev/). PETR4, VALE3,
-MGLU3 e ITUB4 funcionam no sandbox. Para outros tickers, configure:
+## Configuração
 
-```powershell
-$env:BRAPI_TOKEN="seu-token"
-```
+Consulte [.env.example](.env.example). Principais variáveis:
 
-A API sincroniza ao iniciar e a cada 6 horas. Altere o intervalo em segundos com
-`DIVTRACK_SYNC_INTERVAL` (mínimo: 300). A interface também possui botão
-**Sincronizar**.
+- `DIVTRACK_USER_NAME`
+- `DIVTRACK_DB_PATH`
+- `BRAPI_TOKEN`
+- `DIVTRACK_SYNC_INTERVAL`
+- `DIVTRACK_NEWS_SYNC_INTERVAL`
+- `DIVTRACK_NOTIFICATION_EMAIL`
+- `SMTP_*`
 
 ## Testes
 
 ```powershell
-pytest -q
+python -m pytest -q
+node --check static/app.js
 ```
+
+## Limites
+
+- Data de pagamento vem do provedor; não confirma crédito bancário.
+- Quantidade usada no cálculo é a posição cadastrada no DivTrack.
+- Notícias são informativas. Não constituem recomendação de investimento.

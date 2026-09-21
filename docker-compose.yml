@@ -1,0 +1,14 @@
+services:
+  divtrack:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      DIVTRACK_DB_PATH: /data/divtrack.db
+    volumes:
+      - divtrack-data:/data
+    restart: unless-stopped
+
+volumes:
+  divtrack-data:
