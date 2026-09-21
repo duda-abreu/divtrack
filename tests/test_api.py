@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -173,3 +174,31 @@ def test_sync_imports_once(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     imported = client.get("/dividends").json()[0]
     assert imported["source"] == "brapi"
     assert imported["total_amount"] == "125.00"
+
+
+def test_payment_notification_is_persistent_and_unique(client: TestClient):
+    portfolio_id = client.post("/portfolios", json={"name": "Renda"}).json()["id"]
+    payment_date = date.today()
+    created = client.post(
+        "/dividends",
+        json=sample_dividend(
+            portfolio_id=portfolio_id,
+            ex_date=(payment_date - timedelta(days=10)).isoformat(),
+            payment_date=payment_date.isoformat(),
+        ),
+    ).json()
+
+    first = client.post("/notifications/check").json()
+    second = client.post("/notifications/check").json()
+    assert first["created"] == 1
+    assert second["created"] == 0
+
+    notifications = client.get("/notifications?unread_only=true").json()
+    assert len(notifications) == 1
+    assert notifications[0]["dividend_id"] == created["id"]
+
+    notification_id = notifications[0]["id"]
+    read = client.patch(f"/notifications/{notification_id}/read")
+    assert read.status_code == 200
+    assert read.json()["read_at"] is not None
+    assert client.get("/notifications?unread_only=true").json() == []

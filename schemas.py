@@ -118,3 +118,28 @@ class SyncResult(BaseModel):
     tickers: int
     imported: int
     skipped: int
+
+
+class NotificationRead(BaseModel):
+    id: int
+    dividend_id: int
+    portfolio_id: int | None
+    ticker: str
+    title: str
+    message: str
+    payment_date: date
+    total_amount: Decimal
+    currency: str
+    created_at: datetime
+    emailed_at: datetime | None = None
+    read_at: datetime | None = None
+
+
+class NotificationDispatchResult(BaseModel):
+    created: int
+    emailed: int
+
+
+class PublicConfig(BaseModel):
+    display_name: str
+    email_notifications_configured: bool

@@ -15,6 +15,7 @@ from schemas import (
     HoldingCreate,
     HoldingRead,
     HoldingUpdate,
+    NotificationRead,
     PortfolioCreate,
     PortfolioRead,
     PortfolioUpdate,
@@ -100,6 +101,25 @@ class DividendRepository:
             connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_dividends_external_key "
                 "ON dividends (external_key) WHERE external_key IS NOT NULL"
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS payment_notifications (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    dividend_id INTEGER NOT NULL UNIQUE
+                        REFERENCES dividends(id) ON DELETE CASCADE,
+                    portfolio_id INTEGER REFERENCES portfolios(id) ON DELETE SET NULL,
+                    ticker TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    payment_date TEXT NOT NULL,
+                    total_amount TEXT NOT NULL,
+                    currency TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    emailed_at TEXT,
+                    read_at TEXT
+                )
+                """
             )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_dividends_ticker_date "
@@ -439,6 +459,100 @@ class DividendRepository:
                 ),
             )
         return cursor.rowcount > 0
+
+    @staticmethod
+    def _notification_model(row: sqlite3.Row) -> NotificationRead:
+        return NotificationRead(
+            id=row["id"],
+            dividend_id=row["dividend_id"],
+            portfolio_id=row["portfolio_id"],
+            ticker=row["ticker"],
+            title=row["title"],
+            message=row["message"],
+            payment_date=row["payment_date"],
+            total_amount=row["total_amount"],
+            currency=row["currency"],
+            created_at=row["created_at"],
+            emailed_at=row["emailed_at"],
+            read_at=row["read_at"],
+        )
+
+    def create_due_notifications(self, through_date: date) -> int:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT d.* FROM dividends d
+                LEFT JOIN payment_notifications n ON n.dividend_id = d.id
+                WHERE d.payment_date IS NOT NULL
+                  AND d.payment_date <= ?
+                  AND n.id IS NULL
+                ORDER BY d.payment_date, d.id
+                """,
+                (through_date.isoformat(),),
+            ).fetchall()
+            created = 0
+            for row in rows:
+                total = Decimal(row["amount_per_share"]) * Decimal(row["shares"])
+                title = f"{row['ticker']}: pagamento de provento"
+                message = (
+                    f"{row['event_type']} de {total} {row['currency']} "
+                    f"com pagamento em {row['payment_date']}."
+                )
+                cursor = connection.execute(
+                    """
+                    INSERT OR IGNORE INTO payment_notifications
+                        (dividend_id, portfolio_id, ticker, title, message,
+                         payment_date, total_amount, currency)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        row["id"],
+                        row["portfolio_id"],
+                        row["ticker"],
+                        title,
+                        message,
+                        row["payment_date"],
+                        str(total),
+                        row["currency"],
+                    ),
+                )
+                created += cursor.rowcount
+        return created
+
+    def list_notifications(
+        self, *, unread_only: bool = False, pending_email_only: bool = False
+    ) -> list[NotificationRead]:
+        clauses: list[str] = []
+        if unread_only:
+            clauses.append("read_at IS NULL")
+        if pending_email_only:
+            clauses.append("emailed_at IS NULL")
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"SELECT * FROM payment_notifications{where} ORDER BY payment_date DESC, id DESC"
+            ).fetchall()
+        return [self._notification_model(row) for row in rows]
+
+    def mark_notification_read(self, notification_id: int) -> NotificationRead | None:
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE payment_notifications SET read_at = CURRENT_TIMESTAMP "
+                "WHERE id = ?",
+                (notification_id,),
+            )
+            row = connection.execute(
+                "SELECT * FROM payment_notifications WHERE id = ?",
+                (notification_id,),
+            ).fetchone()
+        return self._notification_model(row) if row else None
+
+    def mark_notification_emailed(self, notification_id: int) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE payment_notifications SET emailed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (notification_id,),
+            )
 
 
 _repository: DividendRepository | None = None

@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from database import DividendRepository, get_repository
+from notification_service import dispatch_due_notifications, email_configured
 from schemas import (
     DividendCreate,
     DividendRead,
@@ -18,9 +19,12 @@ from schemas import (
     HoldingCreate,
     HoldingRead,
     HoldingUpdate,
+    NotificationDispatchResult,
+    NotificationRead,
     PortfolioCreate,
     PortfolioRead,
     PortfolioUpdate,
+    PublicConfig,
     SyncResult,
 )
 from sync_service import DividendSyncError, sync_dividends
@@ -36,6 +40,7 @@ async def auto_sync(stop: asyncio.Event) -> None:
             await asyncio.to_thread(sync_dividends, get_repository())
         except DividendSyncError:
             pass
+        await asyncio.to_thread(dispatch_due_notifications, get_repository())
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:
@@ -73,6 +78,14 @@ def dashboard() -> FileResponse:
 @app.get("/health", tags=["health"])
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/config", response_model=PublicConfig, tags=["config"])
+def public_config() -> PublicConfig:
+    return PublicConfig(
+        display_name=os.getenv("DIVTRACK_USER_NAME", "Investidor"),
+        email_notifications_configured=email_configured(),
+    )
 
 
 @app.post(
@@ -237,6 +250,40 @@ def delete_holding(holding_id: int, repository: Repository) -> Response:
 @app.post("/sync/dividends", response_model=SyncResult, tags=["sync"])
 async def run_dividend_sync(repository: Repository) -> SyncResult:
     try:
-        return await asyncio.to_thread(sync_dividends, repository)
+        result = await asyncio.to_thread(sync_dividends, repository)
+        await asyncio.to_thread(dispatch_due_notifications, repository)
+        return result
     except DividendSyncError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get(
+    "/notifications", response_model=list[NotificationRead], tags=["notifications"]
+)
+def list_notifications(
+    repository: Repository, unread_only: bool = False
+) -> list[NotificationRead]:
+    return repository.list_notifications(unread_only=unread_only)
+
+
+@app.post(
+    "/notifications/check",
+    response_model=NotificationDispatchResult,
+    tags=["notifications"],
+)
+async def check_notifications(repository: Repository) -> NotificationDispatchResult:
+    return await asyncio.to_thread(dispatch_due_notifications, repository)
+
+
+@app.patch(
+    "/notifications/{notification_id}/read",
+    response_model=NotificationRead,
+    tags=["notifications"],
+)
+def mark_notification_read(
+    notification_id: int, repository: Repository
+) -> NotificationRead:
+    notification = repository.mark_notification_read(notification_id)
+    if notification is None:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    return notification

@@ -1,4 +1,4 @@
-const state = { portfolios: [], holdings: [], dividends: [], portfolioId: "" };
+const state = { portfolios: [], holdings: [], dividends: [], notifications: [], config: {}, portfolioId: "" };
 const NOTIFICATION_SETTINGS_KEY = "divtrack-notifications";
 const $ = (selector) => document.querySelector(selector);
 
@@ -34,8 +34,9 @@ function selectedQuery() {
 
 async function loadData() {
   try {
-    [state.portfolios, state.holdings, state.dividends] = await Promise.all([
-      api("/portfolios"), api(`/holdings${selectedQuery()}`), api(`/dividends${selectedQuery()}`)
+    [state.portfolios, state.holdings, state.dividends, state.notifications, state.config] = await Promise.all([
+      api("/portfolios"), api(`/holdings${selectedQuery()}`), api(`/dividends${selectedQuery()}`),
+      api("/notifications"), api("/config")
     ]);
     render();
     checkPaymentNotifications();
@@ -49,6 +50,8 @@ function render() {
   renderUpcoming();
   renderHoldings();
   renderNotificationState();
+  renderNotificationInbox();
+  $("#welcomeTitle").textContent = `${greeting()}, ${state.config.display_name || "Investidor"}.`;
 }
 
 function notificationSettings() {
@@ -60,16 +63,33 @@ function renderNotificationState() {
   const enabled = notificationSettings().enabled && "Notification" in window && Notification.permission === "granted";
   $("#notificationButton").classList.toggle("alert-on", enabled);
   $("#notificationButton").setAttribute("aria-label", enabled ? "Notificações ativadas" : "Configurar notificações");
+  const unread = state.notifications.filter(item => !item.read_at).length;
+  $("#notificationBadge").hidden = unread === 0;
+  $("#notificationBadge").textContent = unread > 9 ? "9+" : unread;
+  $("#notificationHint").textContent = state.config.email_notifications_configured
+    ? "Alertas ficam salvos aqui e também são enviados por e-mail."
+    : "Alertas ficam salvos aqui. O navegador também pode avisar enquanto DivTrack estiver aberto.";
+}
+
+function renderNotificationInbox() {
+  $("#notificationInbox").innerHTML = state.notifications.length ? state.notifications.slice(0, 12).map(item => `
+    <div class="notification-entry${item.read_at ? "" : " unread"}">
+      <div><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.message)}</span></div>
+      ${item.read_at ? "" : `<button type="button" data-notification-id="${item.id}">Marcar lida</button>`}
+    </div>`).join("") : `<div class="empty-state">Nenhuma notificação.</div>`;
+  document.querySelectorAll("[data-notification-id]").forEach(button => button.addEventListener("click", async () => {
+    try { await api(`/notifications/${button.dataset.notificationId}/read`, { method: "PATCH" }); await loadData(); }
+    catch (error) { toast(error.message, true); }
+  }));
 }
 
 function checkPaymentNotifications() {
   if (!notificationSettings().enabled || !("Notification" in window) || Notification.permission !== "granted") return;
-  const today = new Date().toISOString().slice(0, 10);
-  state.dividends.filter(item => item.payment_date === today).forEach(item => {
-    const key = `divtrack-notified-${item.id}-${item.payment_date}`;
+  state.notifications.filter(item => !item.read_at).forEach(item => {
+    const key = `divtrack-notified-${item.id}`;
     if (localStorage.getItem(key)) return;
-    new Notification(`${item.ticker}: pagamento hoje`, {
-      body: `${money(item.total_amount, item.currency)} em ${item.event_type.toLowerCase()} agendado para hoje.`,
+    new Notification(item.title, {
+      body: item.message,
       icon: "/static/assets/favicon.svg",
       tag: key
     });
@@ -242,5 +262,6 @@ document.querySelectorAll(".close-dialog").forEach(button => button.addEventList
 const now = new Date();
 $("#todayLabel").textContent = `SEU PATRIMÔNIO • ${now.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }).toUpperCase()}`;
 const hour = now.getHours();
-$("#welcomeTitle").textContent = `${hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite"}, Maria.`;
+function greeting() { return hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite"; }
+$("#welcomeTitle").textContent = `${greeting()}, Investidor.`;
 loadData();
