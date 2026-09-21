@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from database import DividendRepository, get_repository
+from news_service import NewsSyncError, sync_portfolio_news
 from notification_service import dispatch_due_notifications, email_configured
 from schemas import (
     DividendCreate,
@@ -21,6 +22,8 @@ from schemas import (
     HoldingUpdate,
     NotificationDispatchResult,
     NotificationRead,
+    NewsItemRead,
+    NewsSyncResult,
     PortfolioCreate,
     PortfolioRead,
     PortfolioUpdate,
@@ -47,16 +50,31 @@ async def auto_sync(stop: asyncio.Event) -> None:
             continue
 
 
+async def auto_news_sync(stop: asyncio.Event) -> None:
+    interval = max(int(os.getenv("DIVTRACK_NEWS_SYNC_INTERVAL", "86400")), 1800)
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(sync_portfolio_news, get_repository())
+        except NewsSyncError:
+            pass
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=interval)
+        except TimeoutError:
+            continue
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     get_repository().initialize()
     stop = asyncio.Event()
     task = asyncio.create_task(auto_sync(stop))
+    news_task = asyncio.create_task(auto_news_sync(stop))
     yield
     stop.set()
     task.cancel()
+    news_task.cancel()
     with suppress(asyncio.CancelledError):
-        await task
+        await asyncio.gather(task, news_task)
 
 
 app = FastAPI(
@@ -287,3 +305,19 @@ def mark_notification_read(
     if notification is None:
         raise HTTPException(status_code=404, detail="Notification not found")
     return notification
+
+
+@app.get("/news", response_model=list[NewsItemRead], tags=["news"])
+def list_news(
+    repository: Repository,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> list[NewsItemRead]:
+    return repository.list_news(limit)
+
+
+@app.post("/sync/news", response_model=NewsSyncResult, tags=["news"])
+async def run_news_sync(repository: Repository) -> NewsSyncResult:
+    try:
+        return await asyncio.to_thread(sync_portfolio_news, repository)
+    except NewsSyncError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc

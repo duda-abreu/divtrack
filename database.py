@@ -16,6 +16,7 @@ from schemas import (
     HoldingRead,
     HoldingUpdate,
     NotificationRead,
+    NewsItemRead,
     PortfolioCreate,
     PortfolioRead,
     PortfolioUpdate,
@@ -118,6 +119,20 @@ class DividendRepository:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     emailed_at TEXT,
                     read_at TEXT
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS news_articles (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    url TEXT NOT NULL UNIQUE,
+                    source TEXT NOT NULL,
+                    published_at TEXT,
+                    summary TEXT,
+                    matched_tickers TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
                 """
             )
@@ -553,6 +568,59 @@ class DividendRepository:
                 "UPDATE payment_notifications SET emailed_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (notification_id,),
             )
+
+    @staticmethod
+    def _news_model(row: sqlite3.Row) -> NewsItemRead:
+        return NewsItemRead(
+            id=row["id"],
+            title=row["title"],
+            url=row["url"],
+            source=row["source"],
+            published_at=row["published_at"],
+            summary=row["summary"],
+            matched_tickers=[ticker for ticker in row["matched_tickers"].split(",") if ticker],
+            created_at=row["created_at"],
+        )
+
+    def save_news_article(
+        self,
+        *,
+        title: str,
+        url: str,
+        source: str,
+        published_at: str | None,
+        summary: str | None,
+        matched_tickers: list[str],
+    ) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                INSERT OR IGNORE INTO news_articles
+                    (title, url, source, published_at, summary, matched_tickers)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    title,
+                    url,
+                    source,
+                    published_at,
+                    summary,
+                    ",".join(sorted(set(matched_tickers))),
+                ),
+            )
+        return cursor.rowcount > 0
+
+    def list_news(self, limit: int = 30) -> list[NewsItemRead]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM news_articles
+                ORDER BY COALESCE(published_at, created_at) DESC, id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [self._news_model(row) for row in rows]
 
 
 _repository: DividendRepository | None = None

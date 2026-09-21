@@ -143,3 +143,19 @@ class NotificationDispatchResult(BaseModel):
 class PublicConfig(BaseModel):
     display_name: str
     email_notifications_configured: bool
+
+
+class NewsItemRead(BaseModel):
+    id: int
+    title: str
+    url: str
+    source: str
+    published_at: datetime | None = None
+    summary: str | None = None
+    matched_tickers: list[str]
+    created_at: datetime
+
+
+class NewsSyncResult(BaseModel):
+    tickers: int
+    imported: int

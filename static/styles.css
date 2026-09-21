@@ -118,6 +118,7 @@ h1 { margin: 0; font-size: 1.15rem; letter-spacing: -.02em; }
 .event-value b { display: block; font-size: .8rem; }
 
 .holdings-card { margin-top: 12px; }
+.news-card { margin-top: 12px; }
 .text-button { border: 0; color: var(--accent); background: none; font-weight: 650; }
 .holdings-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
 .holding { position: relative; padding: 15px; border: 1px solid rgba(255,255,255,.07); border-radius: 14px; background: rgba(255,255,255,.035); }
@@ -131,6 +132,13 @@ h1 { margin: 0; font-size: 1.15rem; letter-spacing: -.02em; }
 .holding:hover .delete-holding, .delete-holding:focus { opacity: 1; }
 .empty-state { padding: 24px 8px; color: var(--muted); text-align: center; font-size: .83rem; }
 .empty-state.wide { grid-column: 1 / -1; }
+.news-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.news-item { display: flex; min-height: 145px; flex-direction: column; padding: 15px; border: 1px solid rgba(255,255,255,.07); border-radius: 14px; color: var(--text); background: rgba(255,255,255,.035); text-decoration: none; transition: .2s ease; }
+.news-item:hover { transform: translateY(-2px); border-color: rgba(137,227,198,.28); background: rgba(137,227,198,.045); }
+.news-item p { margin: 0 0 10px; color: var(--accent); font-size: .68rem; font-weight: 750; letter-spacing: .08em; }
+.news-item h4 { margin: 0; font-size: .88rem; line-height: 1.45; }
+.news-item footer { display: flex; margin-top: auto; padding: 16px 0 0; color: var(--muted); font-size: .68rem; }
+.news-item footer span:last-child { color: #aeb8c6; }
 footer { display: flex; justify-content: space-between; gap: 16px; padding: 20px 3px 0; color: #788493; font-size: .7rem; }
 
 dialog { width: min(460px, calc(100vw - 32px)); padding: 0; border: 1px solid rgba(255,255,255,.13); border-radius: 20px; color: var(--text); background: #101824; box-shadow: 0 32px 90px rgba(0,0,0,.6); }
@@ -168,6 +176,7 @@ body.soft-light::before { background: linear-gradient(135deg, rgba(5,10,17,.8), 
 @media (max-width: 1080px) {
   .metrics { grid-template-columns: 1fr 1fr; }
   .holdings-grid { grid-template-columns: 1fr 1fr; }
+  .news-grid { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 760px) {
   .page-shell { display: block; }
@@ -194,6 +203,7 @@ body.soft-light::before { background: linear-gradient(135deg, rgba(5,10,17,.8), 
   .dashboard-grid { display: block; }
   .upcoming-card, .holdings-card { margin-top: 10px; }
   .holdings-grid { grid-template-columns: 1fr; }
+  .news-grid { grid-template-columns: 1fr; }
   .chart { gap: 7px; padding-inline: 0; }
   .bar-value { font-size: .62rem; }
   .form-row { grid-template-columns: 1fr; gap: 0; }

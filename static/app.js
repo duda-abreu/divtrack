@@ -1,4 +1,4 @@
-const state = { portfolios: [], holdings: [], dividends: [], notifications: [], config: {}, portfolioId: "" };
+const state = { portfolios: [], holdings: [], dividends: [], notifications: [], news: [], config: {}, portfolioId: "" };
 const NOTIFICATION_SETTINGS_KEY = "divtrack-notifications";
 const $ = (selector) => document.querySelector(selector);
 
@@ -34,9 +34,9 @@ function selectedQuery() {
 
 async function loadData() {
   try {
-    [state.portfolios, state.holdings, state.dividends, state.notifications, state.config] = await Promise.all([
+    [state.portfolios, state.holdings, state.dividends, state.notifications, state.news, state.config] = await Promise.all([
       api("/portfolios"), api(`/holdings${selectedQuery()}`), api(`/dividends${selectedQuery()}`),
-      api("/notifications"), api("/config")
+      api("/notifications"), api("/news"), api("/config")
     ]);
     render();
     checkPaymentNotifications();
@@ -51,6 +51,7 @@ function render() {
   renderHoldings();
   renderNotificationState();
   renderNotificationInbox();
+  renderNews();
   $("#welcomeTitle").textContent = `${greeting()}, ${state.config.display_name || "Investidor"}.`;
 }
 
@@ -164,6 +165,15 @@ function renderHoldings() {
   document.querySelectorAll(".delete-holding").forEach(button => button.addEventListener("click", () => removeHolding(button.dataset.id)));
 }
 
+function renderNews() {
+  $("#newsList").innerHTML = state.news.length ? state.news.slice(0, 9).map(item => `
+    <a class="news-item" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
+      <p>${escapeHtml(item.source.toUpperCase())}</p>
+      <h4>${escapeHtml(item.title)}</h4>
+      <footer><span>${item.published_at ? new Date(item.published_at).toLocaleDateString("pt-BR") : "Recente"}</span><span>${item.matched_tickers.map(escapeHtml).join(" · ")}</span></footer>
+    </a>`).join("") : `<div class="empty-state wide">Notícias sobre dividendos aparecerão aqui.</div>`;
+}
+
 function escapeHtml(value) {
   return String(value).replace(/[&<>'"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char]));
 }
@@ -194,6 +204,17 @@ async function sync() {
     toast(result.imported ? `${result.imported} novos proventos importados.` : "Nenhum anúncio novo.");
     $("#syncStatus").textContent = "Sincronização concluída";
   } catch (error) { toast(error.message, true); $("#syncStatus").textContent = "Sincronização indisponível"; }
+  finally { button.classList.remove("is-loading"); }
+}
+
+async function syncNews() {
+  const button = $("#syncNewsButton");
+  button.classList.add("is-loading");
+  try {
+    const result = await api("/sync/news", { method: "POST" });
+    await loadData();
+    toast(result.imported ? `${result.imported} notícias adicionadas.` : "Nenhuma notícia nova.");
+  } catch (error) { toast(error.message, true); }
   finally { button.classList.remove("is-loading"); }
 }
 
@@ -253,6 +274,7 @@ $("#notificationForm").addEventListener("submit", async event => {
 
 $("#portfolioFilter").addEventListener("change", async event => { state.portfolioId = event.target.value; await loadData(); });
 $("#syncButton").addEventListener("click", sync);
+$("#syncNewsButton").addEventListener("click", syncNews);
 $("#addAssetButton").addEventListener("click", openAssetDialog);
 $("#inlineAddAsset").addEventListener("click", openAssetDialog);
 $("#addPortfolioButton").addEventListener("click", () => $("#portfolioDialog").showModal());

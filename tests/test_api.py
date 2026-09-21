@@ -202,3 +202,36 @@ def test_payment_notification_is_persistent_and_unique(client: TestClient):
     assert read.status_code == 200
     assert read.json()["read_at"] is not None
     assert client.get("/notifications?unread_only=true").json() == []
+
+
+def test_news_sync_matches_only_portfolio_tickers(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    portfolio_id = client.post("/portfolios", json={"name": "Principal"}).json()["id"]
+    client.post(
+        "/holdings",
+        json={"portfolio_id": portfolio_id, "ticker": "PETR4", "shares": "10"},
+    )
+    feed = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss><channel>
+      <item>
+        <title>PETR4 anuncia novos dividendos - Money Times</title>
+        <link>https://news.google.com/articles/petr4-dividendos</link>
+        <pubDate>Mon, 21 Sep 2026 12:00:00 GMT</pubDate>
+        <description>Petrobras informou novo pagamento aos acionistas.</description>
+      </item>
+      <item>
+        <title>VALE3 aprova JCP - Money Times</title>
+        <link>https://news.google.com/articles/vale3-jcp</link>
+      </item>
+    </channel></rss>"""
+    monkeypatch.setattr("news_service._fetch_xml", lambda _: feed)
+
+    first = client.post("/sync/news").json()
+    second = client.post("/sync/news").json()
+    assert first == {"tickers": 1, "imported": 1}
+    assert second == {"tickers": 1, "imported": 0}
+    news = client.get("/news").json()
+    assert len(news) == 1
+    assert news[0]["matched_tickers"] == ["PETR4"]
+    assert news[0]["source"] == "Money Times"
