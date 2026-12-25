@@ -1,3 +1,4 @@
+import hashlib
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -174,6 +175,51 @@ def test_sync_imports_once(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     imported = client.get("/dividends").json()[0]
     assert imported["source"] == "brapi"
     assert imported["total_amount"] == "125.00"
+
+
+def test_sync_rounds_long_rates_and_reads_old_records(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    portfolio_id = client.post("/portfolios", json={"name": "Renda"}).json()["id"]
+    client.post(
+        "/holdings", json={"portfolio_id": portfolio_id, "ticker": "PETR4", "shares": "10"}
+    )
+    payload = {
+        "results": [
+            {
+                "symbol": "PETR4",
+                "data": {
+                    "cashDividends": [
+                        {"lastDatePrior": "2026-05-10", "rate": 1.568705805, "label": "JCP"}
+                    ]
+                },
+            }
+        ]
+    }
+    monkeypatch.setattr("sync_service._fetch", lambda _: payload)
+
+    def stored_amount():
+        with database._repository._connect() as connection:
+            return connection.execute("SELECT amount_per_share FROM dividends").fetchone()[0]
+
+    assert client.post("/sync/dividends").json()["imported"] == 1
+    assert stored_amount() == "1.56870580"
+
+    # Simula um registro gravado antes da correção, com a mesma external_key.
+    raw_key = f"{portfolio_id}|PETR4|2026-05-10||1.568705805|JCP"
+    with database._repository._connect() as connection:
+        connection.execute(
+            "UPDATE dividends SET amount_per_share = '1.568705805', external_key = ?",
+            (hashlib.sha256(raw_key.encode()).hexdigest(),),
+        )
+
+    assert client.post("/sync/dividends").json()["imported"] == 0
+    response = client.get("/dividends")
+    assert response.status_code == 200
+    assert [item["amount_per_share"] for item in response.json()] == ["1.56870580"]
+
+    dividend_id = response.json()[0]["id"]
+    assert client.patch(f"/dividends/{dividend_id}", json={"shares": "20"}).status_code == 200
 
 
 def test_payment_notification_is_persistent_and_unique(client: TestClient):

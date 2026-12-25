@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from database import DividendRepository
-from schemas import SyncResult
+from schemas import SyncResult, round_amount
 
 
 BRAPI_URL = "https://brapi.dev/api/v2/stocks/dividends"
@@ -78,10 +78,11 @@ def sync_dividends(repository: DividendRepository) -> SyncResult:
             ex_date = _date(event.get("lastDatePrior") or event.get("exDate"))
             try:
                 rate = Decimal(str(event.get("rate")))
+                amount = round_amount(rate)
             except (InvalidOperation, TypeError):
                 skipped += 1
                 continue
-            if ex_date is None or rate <= 0:
+            if ex_date is None or amount <= 0:
                 skipped += 1
                 continue
             payment_date = _date(event.get("paymentDate"))
@@ -92,7 +93,7 @@ def sync_dividends(repository: DividendRepository) -> SyncResult:
                     holding.ticker,
                     ex_date.isoformat(),
                     payment_date.isoformat() if payment_date else "",
-                    str(rate),
+                    str(rate),  # valor original: mudar o hash duplicaria proventos
                     event_type,
                 ]
             )
@@ -101,7 +102,7 @@ def sync_dividends(repository: DividendRepository) -> SyncResult:
                 holding,
                 ex_date=ex_date,
                 payment_date=payment_date,
-                amount_per_share=rate,
+                amount_per_share=amount,
                 event_type=event_type,
                 external_key=external_key,
             ):

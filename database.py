@@ -20,6 +20,7 @@ from schemas import (
     PortfolioCreate,
     PortfolioRead,
     PortfolioUpdate,
+    round_amount,
 )
 
 
@@ -143,7 +144,8 @@ class DividendRepository:
 
     @staticmethod
     def _to_model(row: sqlite3.Row) -> DividendRead:
-        amount = Decimal(row["amount_per_share"])
+        # Bancos antigos podem ter valores da brapi com mais de 8 casas.
+        amount = round_amount(Decimal(row["amount_per_share"]))
         shares = Decimal(row["shares"])
         return DividendRead(
             id=row["id"],

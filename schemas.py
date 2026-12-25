@@ -4,6 +4,13 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+def round_amount(value: Decimal) -> Decimal:
+    """Limita a 8 casas decimais sem acrescentar zeros a valores menores."""
+    if value.as_tuple().exponent < -8:
+        return value.quantize(Decimal("0.00000001"))
+    return value
+
+
 class DividendBase(BaseModel):
     portfolio_id: int | None = Field(default=None, gt=0)
     ticker: str = Field(min_length=1, max_length=15)
