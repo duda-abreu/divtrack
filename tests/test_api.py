@@ -13,6 +13,13 @@ from main import app
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DIVTRACK_DB_PATH", str(tmp_path / "test.db"))
     database._repository = None
+
+    async def sem_sincronizacao(_):
+        pass
+
+    # A sincronização automática disputaria com os testes e acessaria a rede.
+    monkeypatch.setattr("main.auto_sync", sem_sincronizacao)
+    monkeypatch.setattr("main.auto_news_sync", sem_sincronizacao)
     with TestClient(app) as test_client:
         yield test_client
 
